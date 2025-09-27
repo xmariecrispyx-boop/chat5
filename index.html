@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>リアルタイムLINE風チャット</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: Arial, Helvetica, sans-serif;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      height: 100vh;
+      background: transparent;
+    }
+
+    #chat-container {
+      width: 100%;
+      max-width: 800px; /* PCのときは最大800px */
+      height: 100vh; /* 高さは画面いっぱい */
+      background-image: url('https://nicomarry.com/img/line.jpg');
+      background-size: cover;
+      background-position: center;
+      border-radius: 0;
+      display: flex;
+      flex-direction: column;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+      overflow: hidden;
+      position: relative;
+    }
+
+    #chat-box {
+      flex: 1;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      scrollbar-width: none;
+    }
+
+    #chat-box::-webkit-scrollbar {
+      display: none;
+    }
+
+    .message-row {
+      display: flex;
+      align-items: flex-end;
+      margin: 12px 0;
+    }
+
+    .icon {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      margin: 0 12px;
+      background-size: cover;
+      background-position: center;
+      cursor: pointer;
+    }
+
+    .message {
+      display: inline-block;
+      max-width: 80%;
+      padding: 24px 36px; /* 3倍に拡大 */
+      border-radius: 36px;
+      word-wrap: break-word;
+      white-space: pre-wrap;
+      font-size: 42px; /* 3倍に拡大 */
+      line-height: 1.6;
+    }
+
+    .from-guest {
+      background: #fff;
+      border: 1px solid #ccc;
+      border-top-left-radius: 0;
+    }
+
+    .from-bridegroom {
+      background: #dcf8c6;
+      border-top-right-radius: 0;
+    }
+
+    #input-area {
+      display: flex;
+      align-items: center;
+      padding: 16px;
+      border-top: 1px solid #ddd;
+      background: #fafafa;
+    }
+
+    #icon-selector {
+      position: relative;
+      width: 72px;
+      height: 72px;
+      margin-right: 12px;
+    }
+
+    #selected-icon {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      background-size: cover;
+      cursor: pointer;
+    }
+
+    #icon-options {
+      display: none;
+      position: absolute;
+      top: -160px;
+      left: 0;
+      width: 72px;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .icon-option {
+      width: 72px;
+      height: 72px;
+      border-radius: 50%;
+      background-size: cover;
+      cursor: pointer;
+      border: 2px solid #fff;
+    }
+
+    #input-msg {
+      flex: 1;
+      padding: 16px;
+      border-radius: 40px;
+      border: 1px solid #ccc;
+      outline: none;
+      font-size: 36px; /* 入力部分も3倍 */
+    }
+
+    #send-btn {
+      margin-left: 10px;
+      padding: 16px 32px;
+      border: none;
+      border-radius: 40px;
+      background: #00b900;
+      color: #fff;
+      cursor: pointer;
+      font-size: 28px;
+    }
+
+    #secret-btn {
+      position: absolute;
+      width: 72px;
+      height: 72px;
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      top: 20px;
+      right: 20px;
+    }
+  </style>
+</head>
+<body>
+  <div id="chat-container">
+    <div id="chat-box"></div>
+    <div id="input-area">
+      <div id="icon-selector">
+        <!-- 初期アイコンを変更済み -->
+        <div id="selected-icon" style="background-image:url('https://nicomarry.com/img/que-12251150732.png')"></div>
+        <div id="icon-options">
+          <div class="icon-option" style="background-image:url('https://nicomarry.com/img/men.png')"></div>
+          <div class="icon-option" style="background-image:url('https://nicomarry.com/img/woman.png')"></div>
+        </div>
+      </div>
+      <input type="text" id="input-msg" placeholder="メッセージを入力">
+      <button id="send-btn">送信</button>
+    </div>
+    <button id="secret-btn" title="新郎新婦モード"></button>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/12.3.0/firebase-app.js";
+    import { getDatabase, ref, push, onChildAdded } from "https://www.gstatic.com/firebasejs/12.3.0/firebase-database.js";
+
+    // Firebase 設定
+    const firebaseConfig = {
+      apiKey: "AIzaSyDhde7qeOWvK7ZLUiN9UHLZWuud_IYdaEU",
+      authDomain: "message2-e38ac.firebaseapp.com",
+      databaseURL: "https://message2-e38ac-default-rtdb.firebaseio.com",
+      projectId: "message2-e38ac",
+      storageBucket: "message2-e38ac.firebasestorage.app",
+      messagingSenderId: "24906891411",
+      appId: "1:24906891411:web:5da6f6af4edd9ee6a24d66",
+      measurementId: "G-SR22QYPQY3"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getDatabase(app);
+    const messagesRef = ref(db, 'messages');
+
+    const chatBox = document.getElementById('chat-box');
+    const inputMsg = document.getElementById('input-msg');
+    const sendBtn = document.getElementById('send-btn');
+    const selectedIconEl = document.getElementById('selected-icon');
+    const iconOptionsEl = document.getElementById('icon-options');
+    const iconOptionEls = document.querySelectorAll('.icon-option');
+    const secretBtn = document.getElementById('secret-btn');
+
+    // アイコンURL
+    const guestIconDefault = "https://nicomarry.com/img/que-12251150732.png";
+    const bridegroomIcon = "https://nicomarry.com/img/icon1-1.jpg";
+
+    // NGワード一覧
+    const ngWords = ["バカ","アホ","馬鹿","ばか","あほ","しね","まんこ","ちんこ","fuck","ファック","sex","セックス","楽しくない","たのしくない","マンコ","チンコ","キモい","きもい","嫌","ダサい","辛","好きじゃない","ブサイク","クソ","うんこ","ウンコ","くそ","死ね","ぶさいく","きちがい","うざい","ちんぽ","ちんちん","まんまん","おっぱい","やりまん","ヤリマン","殺す","消えろ","くたばれ","きらい","むかつく","帰りたい","ころす","コロす","bitch","娼婦","売春","使いたくない","ブス","ぶす","うんち","まぬけ","やりちん","ぱいおつ","エロ","えろ"];
+
+    function normalizeForCheck(str) {
+      if (!str) return "";
+      let s = str.normalize('NFKC').toLowerCase();
+      s = s.replace(/[^0-9a-z\u3040-\u30FF\u4E00-\u9FFF]+/g, '');
+      return s;
+    }
+
+    function containsNgWord(text) {
+      const norm = normalizeForCheck(text);
+      for (let w of ngWords) {
+        if (norm.includes(normalizeForCheck(w))) return true;
+      }
+      return false;
+    }
+
+    let isBridegroomMode = false;
+
+    function addMessage(text, type, iconUrl, scroll = false) {
+      const row = document.createElement('div');
+      row.className = "message-row";
+
+      const icon = document.createElement('div');
+      icon.className = "icon";
+      icon.style.backgroundImage = `url(${iconUrl})`;
+
+      const msg = document.createElement('div');
+      msg.className = "message " + type;
+      msg.textContent = text;
+
+      if (type === "from-guest") {
+        row.appendChild(icon);
+        row.appendChild(msg);
+      } else {
+        row.style.justifyContent = "flex-end";
+        row.appendChild(msg);
+        row.appendChild(icon);
+      }
+
+      chatBox.appendChild(row);
+      if (scroll) chatBox.scrollTop = chatBox.scrollHeight;
+    }
+
+    // 初期メッセージ
+    addMessage("みんな今日は来てくれてありがとう！\n好きに書き込んでね！","from-bridegroom", bridegroomIcon,false);
+
+    let initialLoad = true;
+
+    // アイコン選択
+    selectedIconEl.addEventListener('click', () => {
+      if (isBridegroomMode) return;
+      iconOptionsEl.style.display = iconOptionsEl.style.display === 'flex' ? 'none' : 'flex';
+    });
+
+    iconOptionEls.forEach(el => {
+      el.addEventListener('click', () => {
+        selectedIconEl.style.backgroundImage = el.style.backgroundImage;
+        iconOptionsEl.style.display = 'none';
+      });
+    });
+
+    // 秘密ボタンでモード切替
+    secretBtn.addEventListener('click', () => {
+      isBridegroomMode = !isBridegroomMode;
+      selectedIconEl.style.backgroundImage = isBridegroomMode ? `url(${bridegroomIcon})` : `url(${guestIconDefault})`;
+      alert(isBridegroomMode ? "新郎新婦モードON" : "新郎新婦モードOFF");
+    });
+
+    // メッセージ送信
+    function sendMessage() {
+      const text = inputMsg.value.trim();
+      if (!text) return;
+
+      if (containsNgWord(text)) {
+        alert("不適切な言葉が含まれています。");
+        inputMsg.value = '';
+        return;
+      }
+
+      const iconUrl = selectedIconEl.style.backgroundImage.slice(5, -2);
+      const type = isBridegroomMode ? "from-bridegroom" : "from-guest";
+      push(messagesRef, {text, type, iconUrl, timestamp: Date.now()});
+      inputMsg.value = '';
+    }
+
+    sendBtn.addEventListener('click', sendMessage);
+    inputMsg.addEventListener('keypress', e => {
+      if(e.key==='Enter') sendMessage();
+    });
+
+    onChildAdded(messagesRef, snapshot => {
+      const data = snapshot.val();
+      addMessage(data.text, data.type, data.iconUrl, !initialLoad);
+    });
+
+    setTimeout(() => {
+      initialLoad = false;
+    }, 1500);
+  </script>
+</body>
+</html>
